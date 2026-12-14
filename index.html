@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="description" content="Volcano Escape: Corrida Maluca - Jogo arcade pixel art em HTML5.">
+    
+    <!-- PWA & Mobile App Meta Tags -->
+    <link rel="manifest" href="./manifest.json">
+    <meta name="theme-color" content="#4d1616">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Volcano Escape">
+    <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' fill='%234d1616'/%3E%3Crect x='14' y='16' width='36' height='30' fill='%23ffffff' stroke='%23000000' stroke-width='4'/%3E%3Crect x='30' y='22' width='22' height='12' fill='%2300ffff' stroke='%23000000' stroke-width='4'/%3E%3Crect x='8' y='48' width='48' height='8' fill='%23f8e11c' stroke='%23000000' stroke-width='3'/%3E%3C/svg%3E">
+
+    <title>Volcano Escape: Corrida Maluca</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --mars-red: #4d1616;
+            --mars-storm: #2b0909;
+            --neon-yellow: #f8e11c;
+            --super-jump: #00ffff;
+            --lava: #ff4500;
+            --alien-purple: #8A2BE2;
+            --alien-green: #32CD32;
+            --alien-yellow: #FFD700;
+        }
+
+        * {
+            box-sizing: border-box;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            font-family: 'Press Start 2P', 'Courier New', monospace;
+            text-transform: uppercase;
+        }
+
+        body {
+            margin: 0;
+            background: #000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100dvh;
+            overflow: hidden;
+        }
+
+        #game-viewport {
+            width: 100vw;
+            height: 100dvh;
+            position: relative;
+            overflow: hidden;
+            background: var(--mars-red);
+            transition: background 1.5s ease;
+        }
+
+        #game-viewport.storm-mode {
+            background: var(--mars-storm);
+        }
+
+        /* ALERTA DE PERIGO */
+        #danger-alert {
+            position: absolute;
+            top: 110px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            background: rgba(0, 0, 0, 0.88);
+            border: 3px solid var(--neon-yellow);
+            color: #fff;
+            padding: 10px 16px;
+            z-index: 400;
+            font-size: 9px;
+            line-height: 1.4;
+            text-align: center;
+            animation: flashAlert 0.4s infinite alternate;
+            width: 90%;
+            max-width: 420px;
+        }
+
+        .alert-icon { color: var(--neon-yellow); font-size: 16px; }
+        @keyframes flashAlert {
+            from { opacity: 1; border-color: #ff2a2a; color: #ff2a2a; }
+            to { opacity: 0.75; border-color: var(--neon-yellow); color: #fff; }
+        }
+
+        /* VAPOR (Fase 3) */
+        #steam-container { position: absolute; inset: 0; pointer-events: none; z-index: 150; overflow: hidden; }
+        .steam-particle {
+            position: absolute;
+            bottom: -80px;
+            background: rgba(255, 255, 255, 0.22);
+            border-radius: 50%;
+            filter: blur(8px);
+            pointer-events: none;
+            will-change: transform, opacity;
+            animation: riseUp linear forwards;
+        }
+        @keyframes riseUp { to { transform: translate3d(0, -120vh, 0) scale(2.4); opacity: 0; } }
+
+        /* EFEITOS DE TEMPESTADE */
+        @keyframes shake {
+            0%, 100% { transform: translate3d(0, 0, 0); }
+            20% { transform: translate3d(-4px, 2px, 0); }
+            40% { transform: translate3d(4px, -3px, 0); }
+            60% { transform: translate3d(-3px, 3px, 0); }
+            80% { transform: translate3d(3px, -2px, 0); }
+        }
+        #flash-overlay {
+            position: absolute;
+            inset: 0;
+            background: #fff;
+            z-index: 250;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity 0.1s;
+        }
+
+        /* CENÁRIO: LAVA AO FUNDO */
+        .lava-stream {
+            position: absolute;
+            width: 100%;
+            height: 200%;
+            top: -100%;
+            background: repeating-linear-gradient(180deg, transparent, transparent 100px, var(--lava) 110px, transparent 120px);
+            opacity: 0.22;
+            will-change: transform;
+            animation: flowDown 8s linear infinite;
+        }
+        @keyframes flowDown { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, 120px, 0); } }
+
+        /* ENTIDADES POSICIONADAS VIA GPU */
+        #player, .alien, .platform {
+            position: absolute;
+            top: 0;
+            left: 0;
+            will-change: transform;
+        }
+
+        /* ASTRONAUTA PIXEL ART */
+        #player { width: 20px; height: 28px; z-index: 100; }
+        .backpack { position: absolute; left: -6px; top: 4px; width: 8px; height: 16px; background: #fff; border: 2px solid #000; }
+        .astronaut { width: 100%; height: 100%; background: #fff; position: relative; border: 2px solid #000; border-bottom: none; }
+        .helmet { position: absolute; top: -8px; left: -2px; width: 20px; height: 16px; background: #fff; border: 2px solid #000; }
+        .visor { position: absolute; top: 2px; right: -2px; width: 12px; height: 6px; background: #0ff; border: 2px solid #000; }
+        .board { position: absolute; bottom: -4px; left: -8px; width: 36px; height: 8px; background: var(--super-jump); border: 2px solid #000; }
+
+        /* ALIENS PIXEL ART */
+        .alien { z-index: 90; border: 2px solid #000; }
+        .alien-purple { width: 20px; height: 28px; background: var(--alien-purple); animation: wobble 0.3s infinite alternate; }
+        .alien-purple::after { content: ''; position: absolute; top: 4px; left: 3px; width: 10px; height: 10px; background: #fff; border-radius: 50%; border: 2px solid #000; box-shadow: inset -2px 0 0 #000; }
+
+        .alien-slug { width: 26px; height: 20px; background: var(--alien-green); border-radius: 10px 15px 0 0; animation: slither 0.4s infinite alternate; }
+        .alien-slug::after { content: ''; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; background: #000; border-radius: 50%; }
+
+        .alien-spider { width: 26px; height: 22px; background: var(--alien-yellow); border-radius: 12px 12px 0 0; animation: scurry 0.15s infinite alternate; }
+        .alien-spider::before { content: ''; position: absolute; bottom: -6px; left: 2px; width: 4px; height: 6px; background: #000; box-shadow: 6px 0 0 #000, 12px 0 0 #000, 18px 0 0 #000; }
+        .alien-spider::after { content: ''; position: absolute; top: 6px; left: 6px; width: 4px; height: 4px; background: #000; box-shadow: 8px 0 0 #000; }
+
+        @keyframes wobble { from { rotate: -8deg; } to { rotate: 8deg; } }
+        @keyframes slither { from { scale: 1.08 0.9; } to { scale: 0.92 1.1; } }
+        @keyframes scurry { from { margin-top: 0; } to { margin-top: -3px; } }
+
+        /* PLATAFORMAS */
+        .platform { height: 16px; background: #d95763; border: 2px solid #000; border-top: 4px solid var(--neon-yellow); z-index: 10; }
+        .platform.super { border-top-color: var(--super-jump); box-shadow: 0 -2px 8px rgba(0, 255, 255, 0.5); }
+        .platform.safe { background: #555; border-top-color: #aaa; }
+        .platform.exit { background: #333; border-top: 4px solid #fff; z-index: 5; }
+
+        /* FOGUETE DO JOGADOR */
+        .rocket { position: absolute; bottom: 16px; border-radius: 50% 50% 10% 10%; border: 4px solid #000; z-index: 5; }
+        .rocket-window { position: absolute; top: 25%; left: 50%; transform: translateX(-50%); width: 40%; height: 25%; background: #000; border-radius: 50%; border: 4px solid #000; }
+        .rocket::before, .rocket::after { content: ''; position: absolute; bottom: 5px; width: 15px; height: 30px; background: inherit; border: 4px solid #000; z-index: -1; }
+        .rocket::before { left: -13px; border-radius: 100% 0 0 10%; border-right: none; }
+        .rocket::after { right: -13px; border-radius: 0 100% 10% 0; border-left: none; }
+
+        .rocket-player { left: 650px; width: 60px; height: 110px; background: #e0e0e0; box-shadow: 0 0 20px var(--super-jump); border-color: var(--super-jump); z-index: 15; }
+        .rocket-player .rocket-window { background: var(--super-jump); border-color: #000; }
+
+        /* DISCOS VOADORES (UFOs) */
+        .ufo { position: absolute; bottom: 30px; border-radius: 50%; border: 3px solid #000; z-index: 5; box-shadow: inset 0 -6px 0 rgba(0, 0, 0, 0.3); }
+        .ufo-dome { position: absolute; top: -12px; left: 50%; transform: translateX(-50%); width: 50%; height: 20px; background: #fff; border-radius: 50% 50% 0 0; border: 3px solid #000; z-index: -1; }
+        .ufo-alien-1 { left: 100px; width: 75px; height: 25px; background: var(--alien-purple); z-index: 2; }
+        .ufo-alien-2 { left: 280px; width: 85px; height: 30px; background: var(--alien-green); z-index: 2; }
+        .ufo-alien-3 { left: 460px; width: 70px; height: 22px; background: var(--alien-yellow); z-index: 2; }
+
+        /* UI E CONTROLES */
+        #ui { position: absolute; top: max(16px, env(safe-area-inset-top)); width: 100%; display: flex; flex-direction: column; align-items: center; color: #fff; z-index: 200; text-shadow: 2px 2px 0 #000; pointer-events: none; }
+        .stats { display: flex; justify-content: space-between; align-items: center; width: 90%; max-width: 700px; font-size: 9px; margin-bottom: 8px; }
+        #sound-btn { pointer-events: auto; background: rgba(0,0,0,0.6); border: 2px solid #fff; color: #fff; padding: 6px 8px; font-size: 8px; cursor: pointer; }
+        #progress-bar { width: 80%; max-width: 500px; height: 12px; background: #000; margin: 6px 0; border: 2px solid #fff; }
+        #progress-fill { width: 0%; height: 100%; background: var(--neon-yellow); transition: width 0.2s linear; }
+        .score-text { font-size: 10px; margin-top: 4px; }
+
+        #controls { position: absolute; bottom: max(28px, env(safe-area-inset-bottom)); width: 100%; display: flex; justify-content: space-between; padding: 0 24px; z-index: 200; pointer-events: none; }
+        .d-pad { display: flex; gap: 14px; pointer-events: auto; }
+        .btn { width: 68px; height: 68px; background: rgba(0, 0, 0, 0.55); border: 4px solid #fff; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 22px; border-radius: 8px; }
+        .btn-action { pointer-events: auto; width: 76px; height: 76px; background: rgba(255, 69, 0, 0.8); border-radius: 50%; border-color: var(--neon-yellow); color: var(--neon-yellow); }
+        .btn:active, .btn.pressed { background: #fff; color: #000; border-color: #000; transform: scale(0.94); }
+        .btn-action:active, .btn-action.pressed { background: var(--neon-yellow); color: #000; border-color: #000; }
+
+        /* TELAS DE OVERLAY */
+        .overlay { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.92); display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--neon-yellow); z-index: 300; text-align: center; padding: 24px; }
+        #msg-title { font-size: clamp(14px, 4vw, 22px); line-height: 1.5; text-shadow: 3px 3px 0 red; margin-bottom: 18px; }
+        #msg-text { font-size: clamp(8px, 2.5vw, 11px); line-height: 1.9; color: #fff; margin-bottom: 24px; max-width: 520px; }
+        .controls-hint { font-size: 8px; color: #aaa; margin-bottom: 24px; line-height: 1.6; }
+        .menu-buttons { display: flex; flex-direction: column; gap: 14px; align-items: center; }
+        button.primary-btn { padding: 16px 24px; background: var(--neon-yellow); border: 4px solid #fff; font-size: 11px; color: #000; cursor: pointer; }
+        button.primary-btn:hover { background: #fff; border-color: var(--neon-yellow); }
+        button.primary-btn:active { transform: scale(0.96); }
+        button.install-btn { display: none; padding: 12px 18px; background: var(--super-jump); border: 3px solid #fff; font-size: 9px; color: #000; cursor: pointer; }
+        button.install-btn:active { transform: scale(0.96); }
+
+        .blink { animation: blinkEffect 0.18s infinite; }
+        @keyframes blinkEffect { 0%, 100% { opacity: 1; } 50% { opacity: 0.15; } }
+    </style>
+</head>
+<body>
+
+    <div id="game-viewport">
+        <div class="lava-stream"></div>
+        <div id="flash-overlay"></div>
+        <div id="steam-container"></div>
+
+        <div id="danger-alert">
+            <span class="alert-icon">⚠</span>
+            <span id="alert-msg-text"></span>
+        </div>
+
+        <div id="ui">
+            <div class="stats">
+                <span id="lives-ui">❤️❤️❤️❤️❤️</span>
+                <span id="stage-ui">ESTÁGIO 1</span>
+                <button id="sound-btn" onclick="toggleSound()">SOM: ON</button>
+            </div>
+            <div id="progress-bar"><div id="progress-fill"></div></div>
+            <div class="score-text"><span id="score-ui">0</span>m / 75m &nbsp;|&nbsp; RECORDE: <span id="best-ui">0</span>m</div>
+        </div>
+
+        <div id="game-container">
+            <div id="platforms-container"></div>
+            <div id="aliens-container"></div>
+            <div id="player">
+                <div class="backpack"></div>
+                <div class="astronaut">
+                    <div class="helmet"><div class="visor"></div></div>
+                </div>
+                <div class="board"></div>
+            </div>
+        </div>
+
+        <div id="controls">
+            <div class="d-pad">
+                <div class="btn" id="leftBtn">◀</div>
+                <div class="btn" id="rightBtn">▶</div>
+            </div>
+            <div class="btn btn-action" id="jumpBtn">▲</div>
+        </div>
+
+        <div id="msg-screen" class="overlay">
+            <h1 id="msg-title">ESCAPE DO VULCÃO</h1>
+            <p id="msg-text">CHEGUE AO FOGUETE DE RESGATE A 75 METROS.<br>PLATAFORMAS CIANO DÃO SUPER PULO!</p>
+            <div class="controls-hint">TECLADO: SETAS / WASD + ESPAÇO<br>MOBILE: BOTÕES NA TELA</div>
+            <div class="menu-buttons">
+                <button class="primary-btn" onclick="startGame()">INICIAR FUGA</button>
+                <button id="install-btn" class="install-btn" onclick="installPWA()">📲 INSTALAR APP NO CELULAR</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- REGISTRO DO SERVICE WORKER E INSTALAÇÃO PWA ---
+        let deferredPrompt = null;
+        const installBtn = document.getElementById('install-btn');
+
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('./sw.js').catch(() => {});
+            });
+        }
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            installBtn.style.display = 'inline-block';
+        });
+
+        window.addEventListener('appinstalled', () => {
+            deferredPrompt = null;
+            installBtn.style.display = 'none';
+        });
+
+        async function installPWA() {
+            if (!deferredPrompt) return;
+            deferredPrompt.prompt();
+            const { outcome } = await deferredPrompt.userChoice;
+            if (outcome === 'accepted') {
+                installBtn.style.display = 'none';
+            }
+            deferredPrompt = null;
+        }
+
+        // --- SINTETIZADOR DE ÁUDIO RETRO ---
+        let audioCtx = null;
+        let soundEnabled = true;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            document.getElementById('sound-btn').innerText = soundEnabled ? 'SOM: ON' : 'SOM: OFF';
+        }
+
+        function playTone(freq, type, duration, slideTo = null, vol = 0.08) {
+            if (!soundEnabled) return;
+            initAudio();
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+            if (slideTo) {
+                osc.frequency.exponentialRampToValueAtTime(slideTo, audioCtx.currentTime + duration);
+            }
+            gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + duration);
+        }
+
+        const SFX = {
+            jump: () => playTone(220, 'square', 0.15, 520, 0.07),
+            superJump: () => playTone(300, 'sawtooth', 0.25, 880, 0.09),
+            hurt: () => playTone(180, 'sawtooth', 0.3, 55, 0.12),
+            stomp: () => playTone(400, 'square', 0.1, 150, 0.08),
+            thunder: () => playTone(90, 'sawtooth', 0.4, 30, 0.1),
+            win: () => {
+                [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => playTone(f, 'square', 0.18, null, 0.08), i * 110));
+            }
+        };
+
+        // --- ELEMENTOS E ESTADO DO JOGO ---
+        const pContainer = document.getElementById('platforms-container');
+        const aContainer = document.getElementById('aliens-container');
+        const sContainer = document.getElementById('steam-container');
+        const playerEl = document.getElementById('player');
+        const scoreEl = document.getElementById('score-ui');
+        const bestEl = document.getElementById('best-ui');
+        const livesEl = document.getElementById('lives-ui');
+        const progressFill = document.getElementById('progress-fill');
+        const msgScreen = document.getElementById('msg-screen');
+        const gameViewport = document.getElementById('game-viewport');
+        const flashOverlay = document.getElementById('flash-overlay');
+        const dangerAlert = document.getElementById('danger-alert');
+        const alertMsgText = document.getElementById('alert-msg-text');
+
+        let gameActive = false;
+        let isInvulnerable = false;
+        let score = 0;
+        let bestScore = Number(localStorage.getItem('volcano_escape_best') || 0);
+        let lives = 5;
+        let platformsGenerated = 1;
+        let platforms = [];
+        let aliens = [];
+        let keys = { left: false, right: false };
+        let alertPhase2Shown = false;
+        let alertPhase3Shown = false;
+        let lastFrameTime = 0;
+
+        bestEl.innerText = bestScore;
+
+        const META = 75;
+        const STAGE1_END = 25;
+        const STAGE2_END = 50;
+        const GRAVITY = 0.48;
+        const BASE_SCROLL = 3.2;
+        const BASE_PLAYER_SPEED = 3.8;
+        const FAST_SCROLL = BASE_SCROLL * 1.38;
+
+        let player = {
+            x: 60,
+            y: 300,
+            vY: 0,
+            w: 20,
+            h: 28,
+            jump: -12.2,
+            onGround: false,
+            coyoteTimer: 0
+        };
+
+        const alienTypes = [
+            { class: 'alien-purple', w: 20, h: 28, speedMin: FAST_SCROLL + 0.6, speedMax: FAST_SCROLL + 1.5, jump: -11 },
+            { class: 'alien-slug', w: 26, h: 20, speedMin: FAST_SCROLL + 0.3, speedMax: FAST_SCROLL + 0.9, jump: -10 },
+            { class: 'alien-spider', w: 26, h: 22, speedMin: FAST_SCROLL + 1.4, speedMax: FAST_SCROLL + 2.3, jump: -12 }
+        ];
+
+        function renderEntity(el, x, yBottom, height) {
+            const screenY = window.innerHeight - yBottom - height;
+            el.style.transform = `translate3d(${Math.round(x)}px, ${Math.round(screenY)}px, 0)`;
+        }
+
+        function createPlatform(x, y, w, type = 'normal') {
+            const el = document.createElement('div');
+            el.className = 'platform ' + type;
+            el.style.width = w + 'px';
+
+            if (type === 'exit') {
+                el.innerHTML = `
+                    <div class="ufo ufo-alien-1"><div class="ufo-dome"></div></div>
+                    <div class="ufo ufo-alien-2"><div class="ufo-dome"></div></div>
+                    <div class="ufo ufo-alien-3"><div class="ufo-dome"></div></div>
+                    <div class="rocket rocket-player"><div class="rocket-window"></div></div>
+                `;
+            }
+
+            pContainer.appendChild(el);
+            renderEntity(el, x, y, 16);
+            platforms.push({ x, y, w, el, type });
+        }
+
+        function showInGameAlert(text) {
+            alertMsgText.innerText = text;
+            dangerAlert.style.display = 'flex';
+            setTimeout(() => { dangerAlert.style.display = 'none'; }, 3800);
+        }
+
+        function spawnAlien() {
+            const leftPlat = platforms.find(p => p.x <= 15 && p.x + p.w > 65 && p.type !== 'exit');
+            if (!leftPlat) return;
+
+            const typeInfo = alienTypes[Math.floor(Math.random() * alienTypes.length)];
+            const el = document.createElement('div');
+            el.className = `alien ${typeInfo.class}`;
+            el.style.width = typeInfo.w + 'px';
+            el.style.height = typeInfo.h + 'px';
+            aContainer.appendChild(el);
+
+            const speed = typeInfo.speedMin + Math.random() * (typeInfo.speedMax - typeInfo.speedMin);
+            const alienObj = {
+                el,
+                x: -30,
+                y: leftPlat.y + 20,
+                vY: 0,
+                w: typeInfo.w,
+                h: typeInfo.h,
+                speed,
+                jump: typeInfo.jump,
+                onGround: false
+            };
+            renderEntity(el, alienObj.x, alienObj.y, alienObj.h);
+            aliens.push(alienObj);
+        }
+
+        function createSteam() {
+            const el = document.createElement('div');
+            el.className = 'steam-particle';
+            el.style.left = Math.random() * window.innerWidth + 'px';
+            const size = 30 + Math.random() * 45;
+            el.style.width = size + 'px';
+            el.style.height = size + 'px';
+            el.style.animationDuration = (2 + Math.random() * 1.8) + 's';
+            sContainer.appendChild(el);
+            setTimeout(() => el.remove(), 3800);
+        }
+
+        function triggerLightning() {
+            SFX.thunder();
+            flashOverlay.style.opacity = '0.85';
+            gameViewport.style.animation = 'none';
+            void gameViewport.offsetWidth;
+            gameViewport.style.animation = 'shake 0.3s';
+            setTimeout(() => { flashOverlay.style.opacity = '0'; }, 90);
+        }
+
+        function setInvulnerable(ms = 1800) {
+            isInvulnerable = true;
+            playerEl.classList.add('blink');
+            setTimeout(() => {
+                isInvulnerable = false;
+                playerEl.classList.remove('blink');
+            }, ms);
+        }
+
+        function startGame() {
+            initAudio();
+            msgScreen.style.display = 'none';
+            dangerAlert.style.display = 'none';
+            gameViewport.classList.remove('storm-mode');
+
+            score = 0;
+            lives = 5;
+            platformsGenerated = 1;
+            isInvulnerable = false;
+            playerEl.classList.remove('blink');
+
+            const startY = Math.max(180, window.innerHeight * 0.55);
+            player.x = 70;
+            player.y = startY + 25;
+            player.vY = 0;
+            player.onGround = false;
+
+            alertPhase2Shown = false;
+            alertPhase3Shown = false;
+            platforms = [];
+            aliens = [];
+            pContainer.innerHTML = '';
+            aContainer.innerHTML = '';
+            sContainer.innerHTML = '';
+
+            createPlatform(0, startY, 520, 'safe');
+            gameActive = true;
+            updateUI();
+            lastFrameTime = performance.now();
+            requestAnimationFrame(loop);
+        }
+
+        function loop(now) {
+            if (!gameActive) return;
+
+            const dt = Math.min((now - lastFrameTime) / 16.6667, 2.5);
+            lastFrameTime = now;
+
+            let currentScrollSpeed = BASE_SCROLL;
+            let currentPlayerSpeed = BASE_PLAYER_SPEED;
+
+            if (score === STAGE1_END - 1 && !alertPhase2Shown) {
+                showInGameAlert("PERIGO: RAIOS E TERREMOTO");
+                gameViewport.classList.add('storm-mode');
+                alertPhase2Shown = true;
+            }
+            if (score === STAGE2_END - 1 && !alertPhase3Shown) {
+                showInGameAlert("PERIGO: ERUPÇÃO E INVASÃO ALIEN!");
+                alertPhase3Shown = true;
+            }
+
+            if (score < STAGE1_END) {
+                document.getElementById('stage-ui').innerText = "ESTÁGIO 1";
+            } else if (score < STAGE2_END) {
+                document.getElementById('stage-ui').innerText = "ESTÁGIO 2";
+                if (Math.random() < 0.012 * dt) triggerLightning();
+            } else {
+                document.getElementById('stage-ui').innerText = "ESTÁGIO 3";
+                currentScrollSpeed = FAST_SCROLL;
+                currentPlayerSpeed = BASE_PLAYER_SPEED * 1.28;
+
+                if (Math.random() < 0.016 * dt) triggerLightning();
+                if (Math.random() < 0.045 * dt && aliens.length < 18) spawnAlien();
+                if (Math.random() < 0.08 * dt) createSteam();
+            }
+
+            if (keys.left) player.x -= currentPlayerSpeed * dt;
+            if (keys.right) player.x += currentPlayerSpeed * dt;
+
+            const prevY = player.y;
+            player.vY += GRAVITY * dt;
+            player.y -= player.vY * dt;
+
+            if (player.onGround) {
+                player.coyoteTimer = 6;
+            } else if (player.coyoteTimer > 0) {
+                player.coyoteTimer -= dt;
+            }
+            player.onGround = false;
+
+            for (let i = 0; i < platforms.length; i++) {
+                const p = platforms[i];
+                p.x -= currentScrollSpeed * dt;
+                renderEntity(p.el, p.x, p.y, 16);
+
+                if (player.x + player.w > p.x && player.x < p.x + p.w) {
+                    const platTop = p.y + 16;
+                    if (player.vY >= 0 && prevY >= platTop - 6 && player.y <= platTop + 4) {
+                        player.y = platTop;
+                        if (p.type === 'super') {
+                            player.vY = -17.5;
+                            player.onGround = false;
+                            SFX.superJump();
+                        } else {
+                            player.vY = 0;
+                            player.onGround = true;
+                        }
+                    }
+                }
+
+                if (p.type === 'exit' && player.x > p.x + 620 && player.y <= p.y + 24) {
+                    winGame();
+                    return;
+                }
+            }
+
+            for (let i = aliens.length - 1; i >= 0; i--) {
+                const a = aliens[i];
+                const prevAlienY = a.y;
+                a.x += (a.speed - currentScrollSpeed) * dt;
+                a.vY += GRAVITY * dt;
+                a.y -= a.vY * dt;
+                a.onGround = false;
+
+                for (let p of platforms) {
+                    if (a.x + a.w > p.x && a.x < p.x + p.w) {
+                        const platTop = p.y + 16;
+                        if (a.vY >= 0 && prevAlienY >= platTop - 6 && a.y <= platTop + 4) {
+                            a.y = platTop;
+                            a.vY = 0;
+                            a.onGround = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (a.onGround) {
+                    const lookAheadX = a.x + a.w + (a.speed * 7);
+                    const safe = platforms.some(p => lookAheadX >= p.x && lookAheadX <= p.x + p.w);
+                    if (!safe || Math.random() < 0.004 * dt) {
+                        a.vY = a.jump;
+                    }
+                }
+
+                const exitPlat = platforms.find(p => p.type === 'exit');
+                if (exitPlat && a.x > exitPlat.x + 80 && a.x < exitPlat.x + 540) {
+                    a.speed = currentScrollSpeed;
+                    if (Math.random() < 0.04 * dt) {
+                        a.el.remove();
+                        aliens.splice(i, 1);
+                        continue;
+                    }
+                }
+
+                const hitX = player.x + player.w - 3 > a.x && player.x + 3 < a.x + a.w;
+                const hitY = player.y + player.h > a.y && player.y < a.y + a.h;
+                if (hitX && hitY) {
+                    if (player.vY > 0 && prevY >= a.y + a.h * 0.6) {
+                        player.vY = -10;
+                        SFX.stomp();
+                        a.el.remove();
+                        aliens.splice(i, 1);
+                        continue;
+                    } else if (!isInvulnerable) {
+                        takeDamage();
+                        if (!gameActive) return;
+                    }
+                }
+
+                renderEntity(a.el, a.x, a.y, a.h);
+
+                if (a.y < -60 || a.x < -150 || a.x > window.innerWidth + 200) {
+                    a.el.remove();
+                    aliens.splice(i, 1);
+                }
+            }
+
+            if (platforms.length < 8 && platformsGenerated <= META) {
+                const last = platforms[platforms.length - 1];
+                let gap = 75 + Math.random() * 75;
+                if (score >= STAGE2_END) gap += 10;
+
+                const minY = Math.max(130, window.innerHeight * 0.35);
+                const maxY = Math.min(window.innerHeight - 160, window.innerHeight * 0.72);
+                let nextY = Math.max(minY, Math.min(maxY, last.y + (Math.random() * 100 - 50)));
+                let type = Math.random() > 0.84 ? 'super' : 'normal';
+                let w = 115 + Math.random() * 80;
+
+                if (platformsGenerated === STAGE1_END || platformsGenerated === STAGE2_END) {
+                    type = 'safe';
+                    w = 750;
+                    nextY = Math.max(180, window.innerHeight * 0.52);
+                    gap = 80;
+                } else if (platformsGenerated === META) {
+                    type = 'exit';
+                    w = 2400;
+                    nextY = Math.max(180, window.innerHeight * 0.52);
+                    gap = 110;
+                }
+
+                createPlatform(last.x + last.w + gap, nextY, w, type);
+                platformsGenerated++;
+            }
+
+            if (platforms.length > 0 && platforms[0].x + platforms[0].w < -20) {
+                platforms[0].el.remove();
+                platforms.shift();
+                if (score < META) {
+                    score++;
+                    if (score > bestScore) {
+                        bestScore = score;
+                        localStorage.setItem('volcano_escape_best', bestScore);
+                    }
+                    updateUI();
+                }
+            }
+
+            if (player.y < -40) {
+                handleFall();
+                if (!gameActive) return;
+            }
+
+            player.x = Math.max(0, Math.min(window.innerWidth - player.w, player.x));
+            renderEntity(playerEl, player.x, player.y, player.h);
+
+            requestAnimationFrame(loop);
+        }
+
+        function takeDamage() {
+            lives--;
+            SFX.hurt();
+            updateUI();
+            if (lives <= 0) {
+                gameActive = false;
+                showScreen("MISSÃO FALHOU", "OS ALIENS E O VULCÃO IMPEDIRAM SUA FUGA.", "TENTAR DE NOVO");
+            } else {
+                setInvulnerable(1800);
+            }
+        }
+
+        function handleFall() {
+            lives--;
+            SFX.hurt();
+            updateUI();
+            if (lives <= 0) {
+                gameActive = false;
+                showScreen("MISSÃO FALHOU", "O VULCÃO ENGOLIU VOCÊ.", "TENTAR DE NOVO");
+            } else {
+                const targetPlat = platforms.find(p => p.x + p.w > 120) || platforms[0];
+                player.vY = 0;
+                player.y = targetPlat.y + 110;
+                player.x = Math.max(30, targetPlat.x + 25);
+                setInvulnerable(2000);
+            }
+        }
+
+        function updateUI() {
+            scoreEl.innerText = score;
+            bestEl.innerText = bestScore;
+            livesEl.innerText = "❤️".repeat(Math.max(0, lives));
+            progressFill.style.width = (score / META * 100) + "%";
+        }
+
+        function winGame() {
+            gameActive = false;
+            SFX.win();
+            showScreen("VITÓRIA!", "VOCÊ EMBARCOU NO FOGUETE!<br><br>SOBREVIVEU À ERUPÇÃO DO VULCÃO.", "JOGAR NOVAMENTE");
+        }
+
+        function showScreen(title, text, btn) {
+            document.getElementById('msg-title').innerText = title;
+            document.getElementById('msg-text').innerHTML = text;
+            msgScreen.querySelector('button.primary-btn').innerText = btn;
+            msgScreen.style.display = 'flex';
+        }
+
+        function triggerJump() {
+            if (!gameActive) return;
+            if (player.onGround || player.coyoteTimer > 0) {
+                player.vY = player.jump;
+                player.onGround = false;
+                player.coyoteTimer = 0;
+                SFX.jump();
+            }
+        }
+
+        // --- CONTROLES TOUCH E TECLADO ---
+        const bindButton = (id, keyName) => {
+            const el = document.getElementById(id);
+            const setState = (val) => {
+                keys[keyName] = val;
+                el.classList.toggle('pressed', val);
+            };
+            el.addEventListener('pointerdown', (e) => { e.preventDefault(); setState(true); });
+            el.addEventListener('pointerup', (e) => { e.preventDefault(); setState(false); });
+            el.addEventListener('pointerleave', (e) => { e.preventDefault(); setState(false); });
+            el.addEventListener('pointercancel', (e) => { e.preventDefault(); setState(false); });
+        };
+
+        bindButton('leftBtn', 'left');
+        bindButton('rightBtn', 'right');
+
+        const jumpBtn = document.getElementById('jumpBtn');
+        jumpBtn.addEventListener('pointerdown', (e) => {
+            e.preventDefault();
+            jumpBtn.classList.add('pressed');
+            triggerJump();
+        });
+        ['pointerup', 'pointerleave', 'pointercancel'].forEach(evt => {
+            jumpBtn.addEventListener(evt, () => jumpBtn.classList.remove('pressed'));
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = true;
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = true;
+            if (e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Space') {
+                if (!e.repeat) triggerJump();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.code === 'ArrowLeft' || e.code === 'KeyA') keys.left = false;
+            if (e.code === 'ArrowRight' || e.code === 'KeyD') keys.right = false;
+        });
+    </script>
+</body>
+</html>
